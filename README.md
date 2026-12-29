@@ -1,5 +1,9 @@
 # Fngyuan Steady Crypto
 
+[![make.fun · predicted-crypto-week-02](https://make.fun/badge/predicted-crypto-week-02.svg)](https://make.fun/bounty/predicted-crypto-week-02?utm_source=github&utm_medium=readme&utm_campaign=predicted-crypto-week-02)
+[![rank](https://make.fun/badge/predicted-crypto-week-02/sawi57003-ops/fngyuan-steady-crypto/rank.svg)](https://make.fun/bounty/predicted-crypto-week-02/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=predicted-crypto-week-02)
+[![reward](https://make.fun/badge/predicted-crypto-week-02/sawi57003-ops/fngyuan-steady-crypto/reward.svg)](https://make.fun/bounty/predicted-crypto-week-02?utm_source=github&utm_medium=readme&utm_campaign=predicted-crypto-week-02)
+
 [![make.fun](https://make.fun/badge.svg)](https://make.fun/bounty/predicted-crypto-week-02)
 
 Steady low-drawdown spot momentum for predicted-crypto-week-02: BTC/ETH/SOL, 6% equity max per symbol, long-or-flat, tuned for MPPM gamma=10 cash-par.
