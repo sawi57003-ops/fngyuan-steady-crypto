@@ -118,16 +118,67 @@ async function fetchPublicPrices(symbols) {
   return prices;
 }
 
-/** Simple short-vs-long moving-average momentum signal with conservative risk sizing for MPPM(gamma=10); null until it has 12 prices. */
-function computeSignal(closes) {
-  if (closes.length < 12) return null;
+/**
+ * My strategy, in one place: steady spot momentum, long-or-flat.
+ *
+ * MPPM with gamma=10 punishes variance and left-tail drawdowns far more
+ * than it rewards raw return, and beating the cash-par floor only needs
+ * MPPM > 0. So this bot is built to be boring on purpose:
+ *
+ *   - Spot BTC/ETH/SOL only. No leverage, no shorts, no perps: a spot
+ *     position can bleed, but it can never liquidate the entry.
+ *   - A 4-vs-12 moving-average crossover on 5-minute polls (the last
+ *     hour against the last 20 minutes) decides direction. The fast
+ *     average must clear the slow one by SIGNAL_THRESHOLD (0.2%) before
+ *     I buy, which keeps sideways chop from churning fees and fills.
+ *   - Below -0.2% the target is flat: capital preservation beats
+ *     catching every dip. Between the bands I simply hold.
+ *   - Position size is capped per symbol by MAX_POSITION_FRAC (6% of
+ *     equity in my run config), so even a sudden 20% crash in one coin
+ *     costs roughly 1.2% of equity, not the race.
+ *
+ * explainSignal returns the numbers behind a decision so the log can
+ * show *why* the bot acted; computeSignal is the thin wrapper the
+ * trading loop has always called. Null means "not enough prices yet":
+ * hold whatever is open and wait for a real signal.
+ */
+function explainSignal(closes) {
+  if (!Array.isArray(closes) || closes.length < 12) return null;
+  const window = closes.slice(-12);
+  if (window.some((p) => !Number.isFinite(p) || p <= 0)) return null;
   const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
-  const fast = mean(closes.slice(-4));
-  const slow = mean(closes.slice(-12));
+  const fast = mean(window.slice(-4));
+  const slow = mean(window);
   const diff = (fast - slow) / slow;
-  if (diff > SIGNAL_THRESHOLD) return 1;
-  if (diff < -SIGNAL_THRESHOLD) return -1;
-  return 0;
+  // Realised wiggle of the window, as a fraction: logged for context,
+  // deliberately not an input to the decision, so behaviour stays the
+  // simple, auditable crossover described above.
+  const returns = [];
+  for (let i = 1; i < window.length; i++) returns.push(window[i] / window[i - 1] - 1);
+  const drift = mean(returns);
+  const variance = mean(returns.map((r) => (r - drift) ** 2));
+  const wiggle = Math.sqrt(variance);
+  let signal = 0;
+  if (diff > SIGNAL_THRESHOLD) signal = 1;
+  else if (diff < -SIGNAL_THRESHOLD) signal = -1;
+  const strength = Math.abs(diff) / SIGNAL_THRESHOLD;
+  return { signal, diff, fast, slow, wiggle, strength };
+}
+
+function computeSignal(closes) {
+  const explained = explainSignal(closes);
+  return explained === null ? null : explained.signal;
+}
+
+/** One-line, human-readable reason for a signal, for the bot log. */
+function describeSignal(symbol, explained) {
+  if (explained === null) return `${symbol}: warming up, holding`;
+  const pct = (explained.diff * 100).toFixed(3);
+  const mood = explained.signal > 0 ? 'uptrend, target long'
+    : explained.signal < 0 ? 'downtrend, target flat'
+    : 'inside the dead band, hold';
+  return `${symbol}: fast-vs-slow ${pct}% (${explained.strength.toFixed(1)}x threshold, `
+    + `wiggle ${(explained.wiggle * 100).toFixed(3)}%) -> ${mood}`;
 }
 
 /** A quantity rounded down to QTY_DECIMALS, as the decimal string an order takes. */
@@ -187,10 +238,17 @@ async function step(state) {
     if (hist.length > 32) hist.shift();
     state.history.set(symbol, { at: Date.now(), prices: hist });
 
-    const signal = computeSignal(hist);
-    if (signal === null) continue; // Just started: hold what is open until there is a signal.
+    const explained = explainSignal(hist);
+    if (explained === null) continue; // Just started: hold what is open until there is a signal.
+    const { signal } = explained;
+    // Every decision leaves a readable trace. When I check the log at
+    // 3am I want the crossover numbers, not just the order that fired.
+    console.log(`[${new Date().toISOString()}] ${describeSignal(symbol, explained)}`);
     const unitValue = price * UNIT_MULTIPLIER;
     const currentValue = pos.qty * unitValue;
+    // Long-or-flat, sized by the per-symbol equity cap: signal 1 buys
+    // up to equity * MAX_POSITION_FRAC (6% in my config), anything else
+    // targets zero. There is no short side to size, by design.
     const targetNotional = signal > 0 ? equity * state.maxPosFrac : 0;
     const deltaNotional = targetNotional - currentValue;
     if (Math.abs(deltaNotional) < equity * 0.01) continue;
