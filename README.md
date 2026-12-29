@@ -4,6 +4,42 @@
 
 Steady low-drawdown spot momentum for predicted-crypto-week-02: BTC/ETH/SOL, 6% equity max per symbol, long-or-flat, tuned for MPPM gamma=10 cash-par.
 
+## My strategy (Fngyuan)
+
+I am not trying to win the week with one heroic trade. The paid places
+need MPPM(gamma=10) above the zero-excess-return cash-par floor, and
+gamma=10 punishes variance and deep drawdowns much harder than it
+rewards raw profit. So the whole design trades upside for steadiness:
+
+- **Spot only, long-or-flat.** BTC-USD, ETH-USD and SOL-USD, bought in
+  full. No leverage, no shorts, no perpetuals, so there is no funding
+  bleed and no liquidation path that floors the entry.
+- **Slow crossover, wide dead band.** Every 5 minutes the bot polls
+  Kraken's public mid price and compares a 4-sample fast average
+  against a 12-sample slow average (roughly 20 minutes vs 1 hour).
+  The fast average must sit more than 0.2% above the slow one before
+  it buys; more than 0.2% below and the target goes flat; in between
+  it holds. That dead band is the main defence against chop: most
+  sideways noise never becomes an order, a fee, or a fill.
+- **Small, capped size.** Each symbol targets at most 6% of equity
+  (`MAX_POSITION_FRAC=0.06`), so all three coins long at once is still
+  only ~18% invested and ~82% in cash. A sudden 20% crash in one coin
+  costs about 1.2% of equity. Boring, and that is the point.
+- **No trading on stale or thin data.** The bot waits for 12 fresh
+  prices before its first decision, forgets history after missed
+  cycles, skips a cycle entirely if the price source fails, and only
+  rebalances when the gap to target exceeds 1% of equity.
+- **Every order tagged.** Client order ids are `mf1.<commit8>.<n>`
+  with the commit of this repo, so the tape attributes fills to this
+  exact code. The API key lives only in the `CT_API_KEY` environment
+  variable on my machine; it is never committed.
+
+The expected shape of the week: mostly cash, small long exposure
+during genuine uptrends, flat during downtrends, and a drawdown small
+enough that MPPM stays the right side of cash par. If the market rips
+without me, I lose to the gamblers; if it chops or dumps, steadiness
+is the edge I am buying.
+
 
 Starter kit for **predicted-crypto-week-02** (Witnessed Ghost League, `asset_class: crypto`, `365` periods/year).
 Trades crypto on predicted.gg around the clock over a seven-day race window (8 UTC calendar-day splits, the first and last partial). Spot coins (`BTC-USD`) and perpetuals (`<BASE>-PERP.HYPERLIQUID`) both count, and both are sent with `asset_class: "crypto"`.
